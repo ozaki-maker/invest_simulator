@@ -2,10 +2,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../models/display_mode.dart';
 import '../models/year_data.dart';
 import '../providers/simulator_provider.dart';
-import '../widgets/mode_selector.dart';
 import '../../../core/theme/app_theme.dart';
 
 class ScenarioChart extends ConsumerWidget {
@@ -14,31 +12,30 @@ class ScenarioChart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(scenariosProvider);
-    final mode = ref.watch(displayModeProvider);
-
-    final bgColor = switch (mode) {
-      DisplayMode.bear => const Color(0xFFFFF5F5),
-      DisplayMode.bull => const Color(0xFFF0FFF4),
-      _ => AppColors.surface,
-    };
+    final inputs = ref.watch(simInputsProvider);
+    final hasCrash = inputs.crashEvent != null;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: hasCrash ? const Color(0xFFFFF8F8) : AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: hasCrash
+              ? AppColors.pessimistic.withValues(alpha: 0.25)
+              : AppColors.border,
+        ),
         boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 4, offset: Offset(0, 1))],
       ),
       padding: const EdgeInsets.fromLTRB(16, 20, 20, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
             child: Text(
               '資産推移グラフ',
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textSecondary,
@@ -46,52 +43,51 @@ class ScenarioChart extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          const ModeSelector(),
           const SizedBox(height: 16),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            child: SizedBox(
-              key: ValueKey(mode),
-              height: 260,
-              child: LineChart(_buildChart(data, mode)),
-            ),
+          SizedBox(
+            height: 260,
+            child: LineChart(_buildChart(data, hasCrash, inputs.crashYear, inputs.crashEvent?.crashDurationYears ?? 0, inputs.crashEvent?.recoveryYears)),
           ),
           const SizedBox(height: 12),
-          _Legend(mode: mode),
+          _Legend(hasCrash: hasCrash),
         ],
       ),
     );
   }
 
-  LineChartData _buildChart(List<YearData> data, DisplayMode mode) {
-    final activeValues = switch (mode) {
-      DisplayMode.bear => data.expand((d) => [d.pessimistic, d.invested]),
-      DisplayMode.neutral => data.expand((d) => [d.central, d.invested]),
-      DisplayMode.bull => data.expand((d) => [d.optimistic, d.invested]),
-      DisplayMode.compare => data.expand((d) => [d.optimistic, d.central, d.pessimistic, d.invested]),
-    };
-
-    final valueList = activeValues.toList();
+  LineChartData _buildChart(
+    List<YearData> data,
+    bool hasCrash,
+    int crashYear,
+    int crashDuration,
+    int? recoveryYears,
+  ) {
+    final allValues = data.expand((d) => hasCrash
+        ? [d.normalValue, d.crashValue, d.invested]
+        : [d.normalValue, d.invested]);
+    final valueList = allValues.toList();
     final maxY = valueList.reduce((a, b) => a > b ? a : b);
     final minYRaw = valueList.reduce((a, b) => a < b ? a : b);
-    final minY = minYRaw.clamp(double.negativeInfinity, 0.0);
+    final minY = minYRaw < 0 ? minYRaw * 1.1 : 0.0;
+    final maxX = data.last.year.toDouble();
 
-    final bars = _buildBars(data, mode);
-    final labels = _labelsFor(mode);
-    final colors = _colorsFor(mode);
+    final bars = _buildBars(data, hasCrash);
+    final rangeAnnotations = hasCrash
+        ? _buildRangeAnnotations(crashYear, crashDuration, recoveryYears, data.last.year)
+        : null;
 
     return LineChartData(
       minX: 0,
-      maxX: data.last.year.toDouble(),
-      minY: minY < 0 ? minY * 1.1 : 0,
+      maxX: maxX,
+      minY: minY,
       maxY: maxY * 1.1,
       clipData: const FlClipData.all(),
       gridData: FlGridData(
         show: true,
         drawVerticalLine: false,
         horizontalInterval: _niceInterval(maxY),
-        getDrawingHorizontalLine: (_) => const FlLine(color: Color(0xFFF1F5F9), strokeWidth: 1),
+        getDrawingHorizontalLine: (_) =>
+            const FlLine(color: Color(0xFFF1F5F9), strokeWidth: 1),
       ),
       borderData: FlBorderData(
         show: true,
@@ -100,6 +96,7 @@ class ScenarioChart extends ConsumerWidget {
           left: BorderSide(color: Colors.transparent),
         ),
       ),
+      rangeAnnotations: rangeAnnotations,
       titlesData: FlTitlesData(
         leftTitles: AxisTitles(
           sideTitles: SideTitles(
@@ -108,14 +105,15 @@ class ScenarioChart extends ConsumerWidget {
             interval: _niceInterval(maxY),
             getTitlesWidget: (v, _) => Text(
               _yLabel(v),
-              style: GoogleFonts.jetBrainsMono(fontSize: 10, color: AppColors.textMuted),
+              style: GoogleFonts.jetBrainsMono(
+                  fontSize: 10, color: AppColors.textMuted),
             ),
           ),
         ),
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
-            interval: _xInterval(data.last.year.toDouble()),
+            interval: _xInterval(maxX),
             getTitlesWidget: (v, _) => Text(
               '${v.toInt()}',
               style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
@@ -130,65 +128,98 @@ class ScenarioChart extends ConsumerWidget {
           getTooltipColor: (_) => AppColors.surface,
           tooltipBorder: const BorderSide(color: AppColors.border),
           tooltipRoundedRadius: 8,
-          getTooltipItems: (spots) => spots.map((s) {
-            final idx = s.barIndex;
-            return LineTooltipItem(
-              '${labels[idx]}: ${_yLabel(s.y)}',
-              GoogleFonts.jetBrainsMono(
-                fontSize: 11,
-                color: colors[idx],
-                fontWeight: FontWeight.w600,
-              ),
-            );
-          }).toList(),
+          getTooltipItems: (spots) {
+            final labels = hasCrash
+                ? ['暴落あり', '暴落なし', '拠出']
+                : ['運用結果', '拠出'];
+            final colors = hasCrash
+                ? [AppColors.pessimistic, AppColors.accent, AppColors.invested]
+                : [AppColors.accent, AppColors.invested];
+            return spots.map((s) {
+              final idx = s.barIndex;
+              return LineTooltipItem(
+                '${labels[idx]}: ${_yLabel(s.y)}',
+                GoogleFonts.jetBrainsMono(
+                  fontSize: 11,
+                  color: colors[idx],
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+            }).toList();
+          },
         ),
       ),
       lineBarsData: bars,
     );
   }
 
-  List<LineChartBarData> _buildBars(List<YearData> data, DisplayMode mode) {
-    final invested = _line(data, (d) => d.invested, const Color(0xFFCBD5E1), dashArray: [4, 5], width: 1.5);
-    return switch (mode) {
-      DisplayMode.bear => [
-          _line(data, (d) => d.pessimistic, AppColors.pessimistic, dashArray: null, width: 2.5),
-          invested,
-        ],
-      DisplayMode.neutral => [
-          _line(data, (d) => d.central, AppColors.accent, dashArray: [8, 4], width: 2),
-          invested,
-        ],
-      DisplayMode.bull => [
-          _line(data, (d) => d.optimistic, AppColors.optimistic, dashArray: null, width: 2.5),
-          invested,
-        ],
-      DisplayMode.compare => [
-          _line(data, (d) => d.optimistic, AppColors.optimistic, dashArray: null, width: 2.5),
-          _line(data, (d) => d.central, AppColors.accent, dashArray: [8, 4], width: 2),
-          _line(data, (d) => d.pessimistic, AppColors.pessimistic, dashArray: null, width: 2.5),
-          invested,
-        ],
-    };
+  RangeAnnotations _buildRangeAnnotations(
+    int crashYear,
+    int crashDuration,
+    int? recoveryYears,
+    int totalYears,
+  ) {
+    final crashEnd = (crashYear + crashDuration - 1).clamp(crashYear, totalYears);
+    final recoveryEnd = recoveryYears != null
+        ? (crashEnd + recoveryYears).clamp(crashEnd, totalYears)
+        : totalYears;
+
+    return RangeAnnotations(
+      verticalRangeAnnotations: [
+        // 暴落期間: 薄い赤
+        VerticalRangeAnnotation(
+          x1: (crashYear - 0.5).toDouble(),
+          x2: (crashEnd + 0.5).toDouble().clamp(0, totalYears.toDouble()),
+          color: AppColors.pessimistic.withValues(alpha: 0.08),
+        ),
+        // 回復期間: 薄い黄色
+        if (recoveryYears != null && recoveryEnd > crashEnd)
+          VerticalRangeAnnotation(
+            x1: (crashEnd + 0.5).toDouble(),
+            x2: recoveryEnd.toDouble().clamp(0, totalYears.toDouble()),
+            color: const Color(0xFFFEF9C3).withValues(alpha: 0.6),
+          ),
+      ],
+    );
   }
 
-  List<String> _labelsFor(DisplayMode mode) => switch (mode) {
-        DisplayMode.bear => ['悲観', '拠出'],
-        DisplayMode.neutral => ['標準', '拠出'],
-        DisplayMode.bull => ['楽観', '拠出'],
-        DisplayMode.compare => ['楽観', '標準', '悲観', '拠出'],
-      };
+  List<LineChartBarData> _buildBars(List<YearData> data, bool hasCrash) {
+    final invested = _line(
+      data,
+      (d) => d.invested,
+      AppColors.invested,
+      dashArray: [4, 5],
+      width: 1.5,
+    );
 
-  List<Color> _colorsFor(DisplayMode mode) => switch (mode) {
-        DisplayMode.bear => [AppColors.pessimistic, const Color(0xFFCBD5E1)],
-        DisplayMode.neutral => [AppColors.accent, const Color(0xFFCBD5E1)],
-        DisplayMode.bull => [AppColors.optimistic, const Color(0xFFCBD5E1)],
-        DisplayMode.compare => [
-            AppColors.optimistic,
-            AppColors.accent,
-            AppColors.pessimistic,
-            const Color(0xFFCBD5E1),
-          ],
-      };
+    if (!hasCrash) {
+      return [
+        _line(data, (d) => d.normalValue, AppColors.accent,
+            dashArray: null, width: 2.5),
+        invested,
+      ];
+    }
+
+    // 暴落ありの場合: crashValueラインの色を期間で変える
+    final crashSpots = data.map((d) => FlSpot(d.year.toDouble(), d.crashValue)).toList();
+    final crashLine = LineChartBarData(
+      spots: crashSpots,
+      color: AppColors.pessimistic,
+      barWidth: 2.5,
+      dotData: const FlDotData(show: false),
+      belowBarData: BarAreaData(show: false),
+    );
+
+    final normalLine = _line(
+      data,
+      (d) => d.normalValue,
+      AppColors.accent,
+      dashArray: [8, 4],
+      width: 1.5,
+    );
+
+    return [crashLine, normalLine, invested];
+  }
 
   LineChartBarData _line(
     List<YearData> data,
@@ -230,24 +261,21 @@ class ScenarioChart extends ConsumerWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend({required this.mode});
-  final DisplayMode mode;
+  const _Legend({required this.hasCrash});
+  final bool hasCrash;
 
   @override
   Widget build(BuildContext context) {
-    const all = [
-      ('楽観シナリオ', AppColors.optimistic, false),
-      ('標準シナリオ', AppColors.accent, true),
-      ('悲観シナリオ', AppColors.pessimistic, false),
-      ('累計拠出額', AppColors.invested, true),
-    ];
-
-    final items = switch (mode) {
-      DisplayMode.bear => [all[2], all[3]],
-      DisplayMode.neutral => [all[1], all[3]],
-      DisplayMode.bull => [all[0], all[3]],
-      DisplayMode.compare => [...all],
-    };
+    final items = hasCrash
+        ? const [
+            ('暴落ありシナリオ', AppColors.pessimistic, false),
+            ('暴落なしシナリオ', AppColors.accent, true),
+            ('累計拠出額', AppColors.invested, true),
+          ]
+        : const [
+            ('運用結果', AppColors.accent, false),
+            ('累計拠出額', AppColors.invested, true),
+          ];
 
     return Wrap(
       spacing: 16,
@@ -259,7 +287,9 @@ class _Legend extends StatelessWidget {
           children: [
             _LegendLine(color: color, dashed: dashed),
             const SizedBox(width: 6),
-            Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            Text(label,
+                style: const TextStyle(
+                    fontSize: 11, color: AppColors.textSecondary)),
           ],
         );
       }).toList(),
@@ -303,10 +333,12 @@ class _LinePainter extends CustomPainter {
         x += 9;
       }
     } else {
-      canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), paint);
+      canvas.drawLine(
+          Offset(0, size.height / 2), Offset(size.width, size.height / 2), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_LinePainter old) => old.color != color || old.dashed != dashed;
+  bool shouldRepaint(_LinePainter old) =>
+      old.color != color || old.dashed != dashed;
 }

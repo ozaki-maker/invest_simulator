@@ -4,15 +4,17 @@ import 'package:flutter/foundation.dart';
 class YearData {
   const YearData({
     required this.year,
-    required this.optimistic,
-    required this.central,
-    required this.pessimistic,
+    required this.normalValue,
+    required this.crashValue,
     required this.invested,
+    this.isCrashPeriod = false,
+    this.isRecoveryPeriod = false,
   });
 
   final int year;
-  final double optimistic;
-  final double central;
-  final double pessimistic;
-  final double invested;
+  final double normalValue;   // 暴落なし（通常複利）
+  final double crashValue;    // 暴落あり（選択中のイベント適用）
+  final double invested;      // 純粋な積立累計（元本のみ）
+  final bool isCrashPeriod;
+  final bool isRecoveryPeriod;
 }

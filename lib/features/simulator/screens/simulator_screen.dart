@@ -1,22 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
-import '../models/display_mode.dart';
-import '../providers/simulator_provider.dart';
 import '../widgets/input_card.dart';
-import '../widgets/derived_banner.dart';
+import '../widgets/crash_settings_card.dart';
 import '../widgets/scenario_chart.dart';
-import '../widgets/summary_cards.dart';
-import '../widgets/loss_banner.dart';
+import '../widgets/crash_result_cards.dart';
 import '../widgets/disclaimer_footer.dart';
 
-class SimulatorScreen extends ConsumerWidget {
+class SimulatorScreen extends StatelessWidget {
   const SimulatorScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(displayModeProvider);
-
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -38,7 +32,10 @@ class SimulatorScreen extends ConsumerWidget {
             const SizedBox(width: 10),
             const Text(
               '積立投資シミュレーター',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
             ),
           ],
         ),
@@ -48,20 +45,16 @@ class SimulatorScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const InputCard(),
-              const SizedBox(height: 12),
-              const DerivedBanner(),
-              const SizedBox(height: 12),
-              const ScenarioChart(),
-              const SizedBox(height: 12),
-              if (mode == DisplayMode.bear) ...[
-                const LossBanner(),
-                const SizedBox(height: 12),
-              ],
-              const SummaryCards(),
-              const SizedBox(height: 16),
-              const DisclaimerFooter(),
+            children: const [
+              InputCard(),
+              SizedBox(height: 12),
+              CrashSettingsCard(),
+              SizedBox(height: 12),
+              ScenarioChart(),
+              SizedBox(height: 12),
+              CrashResultCards(),
+              SizedBox(height: 16),
+              DisclaimerFooter(),
             ],
           ),
         ),
